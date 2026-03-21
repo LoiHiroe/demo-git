@@ -15,7 +15,6 @@ class AuthController extends Controller
     {
         // 100% mã hóa Bcrypt qua Laravel
         $user = User::create([
-            'name' => $request->name,
             'username' => $request->username,
             'email' => $request->email,
             'password' => Hash::make($request->password), 
@@ -25,18 +24,27 @@ class AuthController extends Controller
         Auth::login($user);
 
         return response()->json([
-            'message' => 'Đăng ký thành công',
-            'redirect' => '/'
+            'success' => true,
+            'message' => 'Registration successful',
+            'redirect' => '/profile'
         ]);
     }
 
-    public function login(LoginRequest $request)
+    public function login(Request $request)
     {
+        // Validate input
+        $request->validate([
+            'email' => 'required|string',
+            'password' => 'required|string',
+        ]);
+
         // Check "Đa hình nhận diện" Username / Email
-        $loginType = filter_var($request->login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+        $loginInput = $request->email;
+        $isEmail = filter_var($loginInput, FILTER_VALIDATE_EMAIL);
+        $loginType = $isEmail ? 'email' : 'username';
 
         $credentials = [
-            $loginType => $request->login,
+            $loginType => $loginInput,
             'password' => $request->password,
         ];
 
@@ -46,18 +54,20 @@ class AuthController extends Controller
 
             $user = Auth::user();
             // Xử lý chuyển hướng UI
-            $redirectUrl = in_array($user->role, ['admin', 'staff']) ? '/admin' : '/';
+            $redirectUrl = in_array($user->role, ['admin', 'staff']) ? '/admin' : '/profile';
 
             return response()->json([
-                'message' => 'Đăng nhập thành công',
+                'success' => true,
+                'message' => 'Login successful',
                 'redirect' => $redirectUrl
             ]);
         }
 
         // Bắn lỗi JSON khi sai pass để UI dễ vẽ thông báo Toast error 422
         return response()->json([
+            'success' => false,
             'errors' => [
-                'login' => ['Thông tin email/username hoặc mật khẩu không chính xác.']
+                'email' => ['Invalid email/username or password.']
             ]
         ], 422);
     }
@@ -69,5 +79,25 @@ class AuthController extends Controller
         $request->session()->regenerateToken();
 
         return response()->json(['redirect' => '/']);
+    }
+
+    public function updateProfile(Request $request)
+    {
+        $user = Auth::user();
+
+        $validated = $request->validate([
+            'email' => 'required|email|unique:users,email,' . $user->id,
+            'password' => 'nullable|min:6|confirmed',
+        ]);
+
+        $user->email = $validated['email'];
+
+        if ($validated['password'] ?? null) {
+            $user->password = Hash::make($validated['password']);
+        }
+
+        $user->save();
+
+        return back()->with('success', 'Profile updated successfully!');
     }
 }
